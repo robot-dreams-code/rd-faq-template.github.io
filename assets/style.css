@@ -401,6 +401,17 @@ button { font: inherit; color: inherit; }
 .qa-body a:hover { text-decoration-color: currentColor; }
 .qa-body code { padding: 1px 6px; border-radius: 6px; background: var(--bg); font-size: .92em; }
 .qa-body img { border-radius: 12px; }
+.qa-video { margin: 4px 0 16px; }
+.qa-video-box {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.qa-video-box iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.qa-video figcaption { margin-top: 8px; font-size: 14px; color: var(--ink-2); }
 .qa-body table { border-collapse: collapse; display: block; overflow-x: auto; }
 .qa-body th, .qa-body td { padding: 6px 12px; border-bottom: 1px solid var(--line); text-align: left; }
 .qa-foot { display: flex; padding: 0 clamp(20px, 3vw, 32px) 22px; }

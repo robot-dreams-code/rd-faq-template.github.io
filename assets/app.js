@@ -224,7 +224,92 @@
     tpl.content.querySelectorAll("a[href]").forEach(function (a) {
       if (!/^#/.test(a.getAttribute("href"))) { a.target = "_blank"; a.rel = "noopener"; }
     });
+    embedVideos(tpl.content);
     return tpl.content;
+  }
+
+  /* ---------- Відео з Google Drive ---------- */
+
+  // ID файлу з посилань виду drive.google.com/file/d/<ID>/view, /open?id=<ID>, /uc?id=<ID>
+  function driveFileId(href) {
+    var u;
+    try { u = new URL(href); } catch (e) { return ""; }
+    if (u.protocol !== "https:" || u.hostname !== "drive.google.com") return "";
+    var m = u.pathname.match(/^\/(?:u\/\d+\/)?file\/d\/([\w-]{10,})/);
+    var id = m ? m[1] : (/^\/(open|uc)$/.test(u.pathname) ? u.searchParams.get("id") || "" : "");
+    return /^[\w-]{10,}$/.test(id) ? id : "";
+  }
+
+  // Посилання стоїть окремим рядком: поруч лише <br> або пробіли
+  function isStandalone(a) {
+    var p = a.parentNode;
+    if (!p || !/^(P|LI)$/.test(p.nodeName)) return false;
+    function blank(n) { return !n || n.nodeName === "BR" || (n.nodeType === 3 && !n.nodeValue.trim()); }
+    function edge(n, dir) {
+      while (n && n.nodeType === 3 && !n.nodeValue.trim()) n = n[dir];
+      return blank(n);
+    }
+    return edge(a.previousSibling, "previousSibling") && edge(a.nextSibling, "nextSibling");
+  }
+
+  // Посилання на відео з Drive окремим рядком → плеєр. Iframe створюємо самі (src лише з ID),
+  // а вантажимо його, коли відповідь відкривають (data-src → src у activateVideos).
+  function embedVideos(root) {
+    root.querySelectorAll("a[href]").forEach(function (a) {
+      var id = driveFileId(a.getAttribute("href"));
+      if (!id || !isStandalone(a)) return;
+      var text = a.textContent.trim();
+      var title = text && !/^https?:\/\//i.test(text) ? text : "Відео";
+
+      var fig = document.createElement("figure");
+      fig.className = "qa-video";
+      var box = document.createElement("div");
+      box.className = "qa-video-box";
+      var frame = document.createElement("iframe");
+      frame.dataset.src = "https://drive.google.com/file/d/" + id + "/preview";
+      frame.title = title;
+      frame.setAttribute("allow", "autoplay; fullscreen");
+      frame.setAttribute("allowfullscreen", "");
+      frame.setAttribute("loading", "lazy");
+      frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+      box.appendChild(frame);
+      var cap = document.createElement("figcaption");
+      var link = document.createElement("a");
+      link.href = "https://drive.google.com/file/d/" + id + "/view";
+      link.target = "_blank"; link.rel = "noopener";
+      link.textContent = title === "Відео" ? "Відкрити відео в Google Drive" : title + " — відкрити в Google Drive";
+      cap.appendChild(link);
+      fig.append(box, cap);
+
+      // Посилання було окремим рядком у абзаці: ділимо абзац, щоб плеєр став окремим блоком
+      var p = a.parentNode;
+      if (p.nodeName === "LI") { a.replaceWith(fig); trimBr(fig); return; }
+      var before = document.createElement("p");
+      while (p.firstChild && p.firstChild !== a) before.appendChild(p.firstChild);
+      p.removeChild(a);
+      stripEdgeBr(before); stripEdgeBr(p);
+      if (before.childNodes.length) p.parentNode.insertBefore(before, p);
+      p.parentNode.insertBefore(fig, p);
+      if (!p.textContent.trim() && !p.querySelector("img, iframe, figure")) p.remove();
+    });
+  }
+
+  function trimBr(fig) {
+    [fig.previousSibling, fig.nextSibling].forEach(function (n) {
+      if (n && n.nodeName === "BR") n.remove();
+    });
+  }
+
+  function stripEdgeBr(el) {
+    function bad(n) { return n && (n.nodeName === "BR" || (n.nodeType === 3 && !n.nodeValue.trim())); }
+    while (bad(el.firstChild)) el.removeChild(el.firstChild);
+    while (bad(el.lastChild)) el.removeChild(el.lastChild);
+  }
+
+  function activateVideos(root) {
+    root.querySelectorAll("iframe[data-src]").forEach(function (f) {
+      if (!f.getAttribute("src")) f.src = f.dataset.src;
+    });
   }
 
   function escapeHtml(s) {
@@ -331,6 +416,7 @@
     if (!n) return;
     n.el.classList.toggle("open", open);
     n.btn.setAttribute("aria-expanded", String(open));
+    if (open) activateVideos(n.body);
   }
 
   function toggle(id) {
@@ -380,10 +466,15 @@
       if (hit) perCat[n.cat] = (perCat[n.cat] || 0) + 1;
       var visible = hit && (!state.cat || n.cat === state.cat);
       n.el.hidden = !visible;
-      // підсвітка
+      // підсвітка. Відповідь перебудовуємо лише коли треба зняти чи додати позначки,
+      // інакше відкрите відео перезавантажувалося б на кожному кліку по категорії
       n.q.textContent = n.qRaw;
-      n.body.innerHTML = n.bodyHtml;
-      if (visible && terms.length) { highlight(n.q, terms); highlight(n.body, terms); matchedIds.push(id); }
+      if (n.marked) {
+        n.body.innerHTML = n.bodyHtml;
+        n.marked = false;
+        if (n.el.classList.contains("open")) activateVideos(n.body);
+      }
+      if (visible && terms.length) { highlight(n.q, terms); highlight(n.body, terms); n.marked = true; matchedIds.push(id); }
       if (visible) shown++;
     });
 
@@ -589,7 +680,7 @@
   }
 
   // для тестів у Node
-  if (typeof module !== "undefined") module.exports = { parseCsv: parseCsv, toObjects: toObjects, readFaq: readFaq, readSettings: readSettings, slug: slug, inkFor: inkFor };
+  if (typeof module !== "undefined") module.exports = { parseCsv: parseCsv, toObjects: toObjects, readFaq: readFaq, readSettings: readSettings, slug: slug, inkFor: inkFor, driveFileId: driveFileId };
   else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();
