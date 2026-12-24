@@ -18,6 +18,7 @@
     return {
       faq: CFG.faqCsvUrl || (CFG.sheetId ? sheetCsvUrl(CFG.sheetId, CFG.faqSheet || "faq") : ""),
       settings: CFG.settingsCsvUrl || (CFG.sheetId ? sheetCsvUrl(CFG.sheetId, CFG.settingsSheet || "settings") : ""),
+      pages: CFG.pagesCsvUrl || (CFG.sheetId ? sheetCsvUrl(CFG.sheetId, CFG.pagesSheet || "pages") : ""),
     };
   }
 
@@ -36,7 +37,7 @@
   // Повертає { rows, fromSnapshot }
   function load(kind) {
     var live = liveUrls()[kind];
-    var snap = (CFG.snapshot || {})[kind];
+    var snap = (CFG.snapshot || {})[kind] || (kind === "pages" ? "data/pages.csv" : "");
     var useLive = CFG.source !== "snapshot" && live;
     if (!useLive) return fetchCsv(snap).then(function (rows) { return { rows: rows, fromSnapshot: true }; });
     return fetchCsv(live).then(
@@ -81,6 +82,8 @@
     order: "order", "порядок": "order",
     active: "active", "показувати": "active", "активне": "active",
     key: "key", "ключ": "key",
+    title: "title", "назва": "title", "заголовок": "title",
+    content: "content", "вміст": "content", "текст": "content",
     value: "value", "значення": "value",
   };
 
@@ -222,10 +225,15 @@
     var tpl = document.createElement("template");
     tpl.innerHTML = html;
     tpl.content.querySelectorAll("a[href]").forEach(function (a) {
-      if (!/^#/.test(a.getAttribute("href"))) { a.target = "_blank"; a.rel = "noopener"; }
+      if (!isInternal(a.getAttribute("href"))) { a.target = "_blank"; a.rel = "noopener"; }
     });
     embedVideos(tpl.content);
     return tpl.content;
+  }
+
+  // Посилання між FAQ і сторінками відкриваються в тій самій вкладці
+  function isInternal(href) {
+    return /^#/.test(href) || /^(\.\/|index\.html|page\.html)/.test(href);
   }
 
   /* ---------- Відео з Google Drive ---------- */
@@ -650,9 +658,96 @@
     list.appendChild(box);
   }
 
+  /* ---------- Окремі сторінки (вкладка pages) ---------- */
+
+  function readPages(rows) {
+    var map = {};
+    toObjects(rows).forEach(function (r) {
+      var id = String(r.id || "").trim();
+      if (!id || !String(r.content || "").trim()) return;
+      if (OFF.test(String(r.active || "").trim())) return;
+      map[id] = { id: id, title: String(r.title || "").trim() || id, content: r.content };
+    });
+    return map;
+  }
+
+  function pageId() {
+    var m = /[?&]p=([^&#]+)/.exec(location.search);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  function buildToc(article) {
+    var toc = $("toc");
+    var heads = article.querySelectorAll("h2");
+    toc.replaceChildren();
+    if (heads.length < 2) { toc.hidden = true; return; }
+    var used = {};
+    heads.forEach(function (h) {
+      var id = slug(h.textContent) || "section";
+      while (used[id]) id += "-";
+      used[id] = true;
+      h.id = id;
+      var a = document.createElement("a");
+      a.className = "toc-link";
+      a.href = "#" + id;
+      a.textContent = h.textContent;
+      toc.appendChild(a);
+    });
+    toc.hidden = false;
+  }
+
+  function showPageMissing() {
+    var box = document.createElement("div");
+    box.className = "empty";
+    var t = document.createElement("h2");
+    t.className = "empty-title";
+    t.textContent = "Сторінку не знайдено";
+    var p = document.createElement("p");
+    p.textContent = "Можливо, посилання застаріло. Поверніться до частих запитань курсу.";
+    var b = document.createElement("a");
+    b.className = "pill pill--ink";
+    b.href = "./";
+    b.textContent = "До частих запитань";
+    box.append(t, p, b);
+    $("page").replaceChildren(box);
+  }
+
+  function startPage() {
+    initTheme();
+    var id = pageId();
+    var settingsP = load("settings").catch(function () { return { rows: [], fromSnapshot: true }; });
+    var pagesP = load("pages");
+
+    Promise.all([pagesP, settingsP]).then(function (res) {
+      var s = readSettings(res[1].rows);
+      applySettings(s);
+      var pg = readPages(res[0].rows)[id];
+      if (!pg) { showPageMissing(); return; }
+      $("courseTitle").textContent = pg.title;
+      $("courseSubtitle").textContent = s.course_name;
+      document.title = pg.title + " — " + s.course_name;
+      var body = document.createElement("div");
+      body.className = "qa-body page-body";
+      body.appendChild(renderMarkdown(pg.content));
+      activateVideos(body);
+      $("page").replaceChildren(body);
+      buildToc(body);
+      $("sourceNote").hidden = !res[0].fromSnapshot || CFG.source === "snapshot";
+      if (location.hash) {
+        var target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+        if (target) target.scrollIntoView();
+      }
+    }).catch(function (err) {
+      console.error("[faq]", err);
+      applySettings(readSettings([]));
+      showPageMissing();
+    });
+  }
+
   /* ---------- Старт ---------- */
 
   function start() {
+    if (document.body.dataset.view === "page") { startPage(); return; }
     initTheme();
     initSearch();
 
@@ -680,7 +775,7 @@
   }
 
   // для тестів у Node
-  if (typeof module !== "undefined") module.exports = { parseCsv: parseCsv, toObjects: toObjects, readFaq: readFaq, readSettings: readSettings, slug: slug, inkFor: inkFor, driveFileId: driveFileId };
+  if (typeof module !== "undefined") module.exports = { parseCsv: parseCsv, toObjects: toObjects, readFaq: readFaq, readSettings: readSettings, readPages: readPages, slug: slug, inkFor: inkFor, driveFileId: driveFileId };
   else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();

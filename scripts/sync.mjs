@@ -1,4 +1,4 @@
-// Завантажує вкладки faq і settings з Google Sheets у data/*.csv.
+// Завантажує вкладки faq, settings і (якщо є) pages з Google Sheets у data/*.csv.
 // Запускається GitHub Action за розкладом; можна запустити й локально: node scripts/sync.mjs
 import fs from "node:fs/promises";
 import vm from "node:vm";
@@ -15,8 +15,9 @@ const gviz = (tab) =>
 const sources = {
   faq: cfg.faqCsvUrl || (cfg.sheetId && gviz(cfg.faqSheet || "faq")),
   settings: cfg.settingsCsvUrl || (cfg.sheetId && gviz(cfg.settingsSheet || "settings")),
+  pages: cfg.pagesCsvUrl || (cfg.sheetId && gviz(cfg.pagesSheet || "pages")),
 };
-const targets = cfg.snapshot || { faq: "data/faq.csv", settings: "data/settings.csv" };
+const targets = { faq: "data/faq.csv", settings: "data/settings.csv", pages: "data/pages.csv", ...(cfg.snapshot || {}) };
 
 if (!sources.faq) {
   console.log("sheetId не задано в config.js — синхронізацію пропущено.");
@@ -33,6 +34,8 @@ for (const [kind, url] of Object.entries(sources)) {
     if (/^\s*</.test(text)) throw new Error("отримано HTML замість CSV — таблиця не відкрита за посиланням?");
     const firstLine = text.split("\n")[0].toLowerCase();
     if (kind === "faq" && !/question|питання/.test(firstLine)) throw new Error("немає колонки question/питання");
+    // Вкладка pages необов'язкова. Якщо її немає, Google віддає першу вкладку — таке не зберігаємо.
+    if (kind === "pages" && !/content|вміст|текст/.test(firstLine)) { console.log("pages: вкладки немає — пропущено"); continue; }
     const path = new URL(targets[kind], root);
     const old = await fs.readFile(path, "utf8").catch(() => "");
     if (old === text) { console.log(`${kind}: без змін`); continue; }
