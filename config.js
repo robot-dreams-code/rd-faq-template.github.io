@@ -11,11 +11,14 @@ window.FAQ_CONFIG = {
   // Назви вкладок у таблиці
   faqSheet: "faq",
   settingsSheet: "settings",
+  // Необов'язкова вкладка з окремими сторінками (id, title, content) → page.html?p=<id>
+  pagesSheet: "pages",
 
   // Альтернатива sheetId: прямі CSV-посилання з «Файл → Поділитися → Опублікувати в інтернеті».
   // Якщо заповнені — мають пріоритет над sheetId.
   faqCsvUrl: "",
   settingsCsvUrl: "",
+  pagesCsvUrl: "",
 
   // "live"     — сторінка читає таблицю напряму, а при помилці показує резервну копію з data/
   // "snapshot" — сторінка читає лише data/*.csv (їх оновлює GitHub Action)
@@ -24,6 +27,7 @@ window.FAQ_CONFIG = {
   snapshot: {
     faq: "data/faq.csv",
     settings: "data/settings.csv",
+    pages: "data/pages.csv",
   },
 
   // Необов'язково: шлях до офіційного SVG-логотипа (наприклад, "assets/logo.svg").
